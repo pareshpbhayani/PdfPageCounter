@@ -51,159 +51,99 @@ namespace PdfPageCounter
         {
             if (!string.IsNullOrEmpty(folderPath))
             {
-                int pageCounter = 0;
+                bool directoryWise = chkDirectoryWise.Checked;
+                bool countMissing = chkCountMissing.Checked;
+
                 var files = Directory.GetFiles(folderPath, "*.pdf", SearchOption.AllDirectories);
                 int fileCounter = files.Length;
-                int processCounter = 0;
-
-                List<int> sortedFiles = new();
-                //List<string> unsortedFiles = new();
-
-                //ScanFilesInfo scanFilesInfo = n
 
                 List<SortedFilesInfo> sortedFilesList = new();
                 List<UnsortedFilesInfo> unsortedFilesList = new();
+                char[] separators = { '-', '_', '(' };
 
                 foreach (var item in files)
                 {
                     var fileName = Path.GetFileNameWithoutExtension(item);
-                    var splitedFileNameArray = fileName.Split(new char[] { '-', '_', '(' });
-                    string splitedFileName;
-                    if (splitedFileNameArray.Length > 1)
-                    {
-                        splitedFileName = splitedFileNameArray[0];
-                    }
-                    else
-                    {
-                        splitedFileName = fileName;
-                    }
 
-                    if (int.TryParse(splitedFileName, out int intFileName))
-                    {
-                        sortedFilesList.Add(new SortedFilesInfo { FileName = intFileName, FullFileName = fileName, FilePath = item });
-                        //sortedFiles.Add(intFileName);
-                    }
+                    if (int.TryParse(fileName.Split(separators)[0], out int number))
+                        sortedFilesList.Add(new SortedFilesInfo { FileName = number, FullFileName = fileName, FilePath = item });
                     else
-                    {
                         unsortedFilesList.Add(new UnsortedFilesInfo { FileName = fileName, FilePath = item });
-                        //unsortedFiles.Add(splitedFileName);
-                    }
                 }
-                //sortedFiles.Sort();
 
                 sortedFilesList = sortedFilesList.OrderBy(o => o.FileName).ToList();
+
+                Dictionary<string, int> pages = new();
+                ReadPages(sortedFilesList.Select(f => f.FilePath), pages, fileCounter);
+                ReadPages(unsortedFilesList.Select(f => f.FilePath), pages, fileCounter);
+
+                var sortedRead = sortedFilesList.Where(f => pages.ContainsKey(f.FilePath))
+                                                .Select(f => (Name: f.FullFileName, FilePath: f.FilePath))
+                                                .ToList();
+                var unsortedRead = unsortedFilesList.Where(f => pages.ContainsKey(f.FilePath))
+                                                    .Select(f => (Name: f.FileName, FilePath: f.FilePath))
+                                                    .ToList();
+
+                int totalSortedPages = sortedRead.Sum(f => pages[f.FilePath]);
+                int totalUnsortedPages = unsortedRead.Sum(f => pages[f.FilePath]);
+                int pageCounter = totalSortedPages + totalUnsortedPages;
 
                 string filePath = "Scan Report.txt";
                 string filePath2 = "Missing Report.txt";
 
-                StringBuilder missingReportBuilder = new StringBuilder();
-
-                File.Create(filePath).Close();
-
-                using (StreamWriter stramWriter = File.AppendText(filePath))
+                using (StreamWriter writer = new StreamWriter(filePath, false))
                 {
-                    int totalSortedFiles = 0;
-                    int totalSortedPages = 0;
-                    int totalUnsortedFiles = 0;
-                    int totalUnsortedPages = 0;
-                    stramWriter.WriteLine("-------------- Files with number --------------");
-                    //Process sorted files
-                    int previousFileNumber = 0;
-                    int totalMissingCount = 0;
-                    foreach (var item in sortedFilesList)
+                    writer.WriteLine("-------------- Files with number --------------");
+                    WriteSection(writer, sortedRead, pages, folderPath, directoryWise, 0, 5);
+
+                    writer.WriteLine("-------------- Unknown or Files with name --------------");
+                    WriteSection(writer, unsortedRead, pages, folderPath, directoryWise, sortedRead.Count, 4);
+
+                    writer.WriteLine("-------------- -------------- --------------");
+
+                    if (directoryWise)
                     {
-                        processCounter++;
-                        try
-                        {
-                            using (PdfReader pdfReader = new PdfReader(item.FilePath))
-                            {
-                                pageCounter += pdfReader.NumberOfPages;
-                                stramWriter.WriteLine(string.Format("{0, -5}", processCounter) + string.Format("{0, -60}", item.FullFileName) + "\t>\t" + pdfReader.NumberOfPages);
-                            }
+                        var folders = sortedRead.Concat(unsortedRead)
+                                                .GroupBy(f => GetFolderName(folderPath, f.FilePath))
+                                                .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+                                                .ToList();
 
-                            if (chkCountMissing.Checked)
-                            {
-                                int missingCount = item.FileName - previousFileNumber;
-                                if (missingCount > 1)
-                                {
-                                    totalMissingCount += (missingCount - 1);
-                                    missingReportBuilder.AppendLine(string.Format("{0, -20}", previousFileNumber + 1) + " to " + string.Format("{0, -20}", item.FileName - 1) + " = " + string.Format("{0, -5}", missingCount - 1));
-                                }
+                        writer.WriteLine($"Total Directories: {folders.Count}");
+                        writer.WriteLine("Directory".PadRight(48) + "Pages");
 
-                                previousFileNumber = item.FileName;
-                            }
+                        foreach (var folder in folders)
+                            writer.WriteLine($"{folder.Key} ".PadRight(46, '-') + "> " + folder.Sum(f => pages[f.FilePath]));
 
-                            progressBar1.BeginInvoke(() =>
-                            {
-                                progressBar1.Value = (processCounter * 100 / fileCounter);
-                            });
-                        }
-                        catch (Exception ex)
-                        {
-                            MessageBox.Show(ex.Message.ToString() + Environment.NewLine + item.FilePath, "PDF Page Counter", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                            lblProcessStatus.BeginInvoke(() =>
-                            {
-                                lblProcessStatus.ForeColor = Color.Red;
-                                lblProcessStatus.Text = "Error! Operation breaked.";
-                            });
-                            break;
-                        }
-
-                    }
-                    if (chkCountMissing.Checked)
-                    {
-                        File.Create(filePath2).Close();
-                        using (StreamWriter stramWriter2 = File.AppendText(filePath2))
-                        {
-                            stramWriter2.WriteLine(missingReportBuilder.ToString());
-                            stramWriter2.WriteLine("----------------------------");
-                            stramWriter2.WriteLine($"Total Missing = {totalMissingCount}");
-                            stramWriter2.Close();
-                        }
+                        writer.WriteLine();
+                        writer.WriteLine();
                     }
 
-                    totalSortedFiles = processCounter;
-                    totalSortedPages = pageCounter;
+                    writer.WriteLine($"Total Number Files: {sortedRead.Count} | Total Number Pages: {totalSortedPages}");
+                    writer.WriteLine($"Total Unknown : {unsortedRead.Count} | Total Unknown Pages: {totalUnsortedPages}");
+                    writer.WriteLine($"Total Files: {fileCounter} | Total Pages: {pageCounter}");
+                }
 
-                    stramWriter.WriteLine("-------------- Unknown or Files with name --------------");
-                    //Process unsorted files
+                if (countMissing)
+                {
+                    StringBuilder missingReport = new();
+                    int previous = 0;
+                    int totalMissing = 0;
 
-                    foreach (var item in unsortedFilesList)
+                    foreach (var item in sortedFilesList.Where(f => pages.ContainsKey(f.FilePath)))
                     {
-                        try
+                        int missing = item.FileName - previous - 1;
+                        if (missing > 0)
                         {
-                            processCounter++;
-                            using (PdfReader pdfReader = new PdfReader(item.FilePath))
-                            {
-                                pageCounter += pdfReader.NumberOfPages;
-                                stramWriter.WriteLine(string.Format("{0, -4}", processCounter) + string.Format("{0, -60}", item.FileName) + "\t>\t" + pdfReader.NumberOfPages);
-                            }
-
-                            progressBar1.BeginInvoke(() =>
-                            {
-                                progressBar1.Value = (processCounter * 100 / fileCounter);
-                            });
+                            totalMissing += missing;
+                            missingReport.AppendLine($"{previous + 1,-20} to {item.FileName - 1,-20} = {missing,-5}");
                         }
-                        catch (Exception ex)
-                        {
-                            MessageBox.Show(ex.Message.ToString() + Environment.NewLine + item.FilePath, "PDF Page Counter", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                            lblProcessStatus.BeginInvoke(() =>
-                            {
-                                lblProcessStatus.ForeColor = Color.Red;
-                                lblProcessStatus.Text = "Error! Operation breaked.";
-                            });
-                            break;
-                        }
+                        previous = item.FileName;
                     }
 
-
-                    totalUnsortedFiles = processCounter - totalSortedFiles;
-                    totalUnsortedPages = pageCounter - totalSortedPages;
-                    stramWriter.WriteLine("-------------- -------------- --------------");
-                    stramWriter.WriteLine("Total Number Files: " + totalSortedFiles + " | Total Number Pages: " + totalSortedPages);
-                    stramWriter.WriteLine("Total Unknown : " + totalUnsortedFiles + " | Total Unknown Pages: " + totalUnsortedPages);
-                    stramWriter.WriteLine("Total Files: " + fileCounter + " | Total Pages: " + pageCounter);
-                    stramWriter.Close();
+                    missingReport.AppendLine();
+                    missingReport.AppendLine("----------------------------");
+                    missingReport.AppendLine($"Total Missing = {totalMissing}");
+                    File.WriteAllText(filePath2, missingReport.ToString());
                 }
 
                 txtTotalCount.BeginInvoke(() =>
@@ -217,11 +157,74 @@ namespace PdfPageCounter
                 });
 
                 Process.Start("notepad.exe", filePath);
-                if (chkCountMissing.Checked)
+                if (countMissing)
                 {
                     Process.Start("notepad.exe", filePath2);
                 }
             }
         }
+        
+        private void ReadPages(IEnumerable<string> paths, Dictionary<string, int> pages, int totalFiles)
+        {
+            foreach (var path in paths)
+            {
+                try
+                {
+                    using (PdfReader pdfReader = new PdfReader(new RandomAccessFileOrArray(path), null))
+                    {
+                        pages[path] = pdfReader.NumberOfPages;
+                    }
+
+                    int percent = pages.Count * 100 / totalFiles;
+                    progressBar1.BeginInvoke(() => progressBar1.Value = percent);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(ex.Message + Environment.NewLine + path, "PDF Page Counter", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    lblProcessStatus.BeginInvoke(() =>
+                    {
+                        lblProcessStatus.ForeColor = Color.Red;
+                        lblProcessStatus.Text = "Error! Operation breaked.";
+                    });
+                    break;
+                }
+            }
+        }
+
+        private static void WriteSection(StreamWriter writer, List<(string Name, string FilePath)> files,
+            Dictionary<string, int> pages, string rootPath, bool directoryWise, int startNumber, int numberWidth)
+        {
+            void WriteFile(int number, (string Name, string FilePath) file) =>
+                writer.WriteLine(number.ToString().PadRight(numberWidth) + file.Name.PadRight(60) + "\t>\t" + pages[file.FilePath]);
+
+            if (!directoryWise)
+            {
+                foreach (var file in files)
+                    WriteFile(++startNumber, file);
+                return;
+            }
+
+            var folders = files.GroupBy(f => GetFolderName(rootPath, f.FilePath))
+                               .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var folder in folders)
+            {
+                writer.WriteLine($"# {folder.Key}");
+
+                int number = 0;
+                foreach (var file in folder)
+                    WriteFile(++number, file);
+
+                writer.WriteLine("-------------- Total Pages --------------------------------------------->\t" + folder.Sum(f => pages[f.FilePath]));
+                writer.WriteLine();
+            }
+        }
+
+        private static string GetFolderName(string rootPath, string filePath)
+        {
+            string relative = Path.GetRelativePath(rootPath, Path.GetDirectoryName(filePath)!);
+            return relative == "." ? new DirectoryInfo(rootPath).Name : relative;
+        }
+
     }
 }

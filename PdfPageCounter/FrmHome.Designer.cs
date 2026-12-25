@@ -36,6 +36,7 @@
             lblProcessStatus = new Label();
             label1 = new Label();
             chkCountMissing = new CheckBox();
+            chkDirectoryWise = new CheckBox();
             SuspendLayout();
             // 
             // btnBrowse
@@ -106,11 +107,22 @@
             chkCountMissing.Text = "Count Missing?";
             chkCountMissing.UseVisualStyleBackColor = true;
             // 
+            // chkDirectoryWise
+            // 
+            chkDirectoryWise.AutoSize = true;
+            chkDirectoryWise.Location = new Point(12, 74);
+            chkDirectoryWise.Name = "chkDirectoryWise";
+            chkDirectoryWise.Size = new Size(123, 23);
+            chkDirectoryWise.TabIndex = 5;
+            chkDirectoryWise.Text = "Directory Wise?";
+            chkDirectoryWise.UseVisualStyleBackColor = true;
+            // 
             // FrmHome
             // 
             AutoScaleDimensions = new SizeF(7F, 17F);
             AutoScaleMode = AutoScaleMode.Font;
             ClientSize = new Size(500, 171);
+            Controls.Add(chkDirectoryWise);
             Controls.Add(chkCountMissing);
             Controls.Add(label1);
             Controls.Add(lblProcessStatus);
@@ -136,5 +148,6 @@
         private Label lblProcessStatus;
         private Label label1;
         private CheckBox chkCountMissing;
+        private CheckBox chkDirectoryWise;
     }
 }
